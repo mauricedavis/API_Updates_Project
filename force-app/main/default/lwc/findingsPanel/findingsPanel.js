@@ -8,6 +8,7 @@ export default class FindingsPanel extends LightningElement {
     @api targetVersion;
     @api scopePolicy;
     @api scanAlertsCount = 0;
+    @api sourceUnchecked = false;
 
     @track nonCompliantData = null;
     @track isLoading = false;
@@ -41,11 +42,11 @@ export default class FindingsPanel extends LightningElement {
 
     categoryOptions = [
         { label: 'All Categories', value: 'all' },
-        { label: 'Breaking Change', value: 'BreakingChange' },
-        { label: 'Deprecation', value: 'Deprecation' },
-        { label: 'Version Risk', value: 'VersionRisk' },
-        { label: 'Drift', value: 'Drift' },
-        { label: 'Code Quality', value: 'CodeQuality' }
+        { label: 'Behavior Change', value: 'ApiVersionRisk' },
+        { label: 'Removed Feature', value: 'DeprecatedAPI' },
+        { label: 'Security', value: 'Security' },
+        { label: 'Large Version Jump', value: 'VersionRisk' },
+        { label: 'Changed Since Baseline', value: 'Drift' }
     ];
 
     columns = [

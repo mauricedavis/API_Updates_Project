@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>User permissions enforced by default</label>
+    <protected>false</protected>
+    <values>
+        <field>AppliesToType__c</field>
+        <value xsi:type="xsd:string">All</value>
+    </values>
+    <values>
+        <field>Blocking__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>Category__c</field>
+        <value xsi:type="xsd:string">Security</value>
+    </values>
+    <values>
+        <field>ChangedInVersion__c</field>
+        <value xsi:type="xsd:double">67.0</value>
+    </values>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">This code reads or saves records. From API 67.0 the running user's object, field and sharing permissions are enforced unless the code opts out.</value>
+    </values>
+    <values>
+        <field>Pack__c</field>
+        <value xsi:type="xsd:string">Salesforce_API_Changes</value>
+    </values>
+    <values>
+        <field>PatternType__c</field>
+        <value xsi:type="xsd:string">Regex</value>
+    </values>
+    <values>
+        <field>Pattern__c</field>
+        <value xsi:type="xsd:string">(?im)\[\s*SELECT\s|\bDatabase\.(?:query|insert|update|upsert|delete)\w*\s*\(|^\s*(?:insert|update|upsert|delete)\s+(?!as\s)\w</value>
+    </values>
+    <values>
+        <field>RuleId__c</field>
+        <value xsi:type="xsd:string">USER_MODE_DEFAULT_67</value>
+    </values>
+    <values>
+        <field>Severity__c</field>
+        <value xsi:type="xsd:string">High</value>
+    </values>
+    <values>
+        <field>SuggestedAction__c</field>
+        <value xsi:type="xsd:string">It will still compile, so test it as a non-admin user. A developer can set USER_MODE or SYSTEM_MODE explicitly.</value>
+    </values>
+</CustomMetadata>

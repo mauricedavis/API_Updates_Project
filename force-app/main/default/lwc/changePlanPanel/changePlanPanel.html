@@ -48,6 +48,41 @@
                         </template>
                     </div>
 
+                    <template lwc:if={tooFarBehindCount}>
+                        <div class="slds-box slds-theme_warning slds-m-top_small" data-id="too-far-behind">
+                            <p>
+                                <strong>{tooFarBehindCount} component(s) are too far behind to upgrade in one small step.</strong>
+                                You can go back to the dashboard, pick a closer version and scan again, or upgrade them in one jump.
+                                Nothing changes until you deploy.
+                            </p>
+                            <lightning-button
+                                label="Allow Larger Jumps"
+                                onclick={handleAllowLargeJumps}
+                                data-id="allow-jumps"
+                                class="slds-m-top_x-small">
+                            </lightning-button>
+                        </div>
+                    </template>
+
+                    <!-- Risk Groups -->
+                    <div class="slds-grid slds-gutters slds-wrap slds-m-top_small">
+                        <template for:each={riskGroups} for:item="group">
+                            <div key={group.value} class="slds-col slds-size_1-of-3">
+                                <div class="slds-box">
+                                    <h3 class="slds-text-heading_small">{group.label}: {group.count}</h3>
+                                    <p class="slds-text-body_small slds-text-color_weak">{group.description}</p>
+                                    <lightning-button
+                                        label={group.buttonLabel}
+                                        disabled={group.isEmpty}
+                                        data-risk={group.value}
+                                        onclick={handleSelectRisk}
+                                        class="slds-m-top_x-small">
+                                    </lightning-button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
                     <!-- Validation Flow Actions -->
                     <div class="slds-m-top_small">
                         <div class="slds-grid slds-grid_align-center slds-gutters">

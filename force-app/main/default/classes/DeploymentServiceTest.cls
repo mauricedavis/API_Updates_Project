@@ -238,6 +238,35 @@ private class DeploymentServiceTest {
     }
     
     @IsTest
+    static void planUsesTheSavedStepLimitAndShowsWarnings() {
+        SettingsService.SettingsDto settings = new SettingsService.SettingsDto();
+        settings.targetApiVersion = '60.0';
+        settings.maxDeltaPerDeploy = 3;
+        SettingsService.saveSettings(JSON.serialize(settings));
+        
+        Scan__c scan = new Scan__c(Status__c = 'Completed', TargetApiVersion__c = '60.0');
+        insert scan;
+        ArtifactSnapshot__c near = new ArtifactSnapshot__c(Scan__c = scan.Id, ArtifactType__c = 'ApexClass', FullName__c = 'Near', ApiVersion__c = 57.0);
+        ArtifactSnapshot__c far = new ArtifactSnapshot__c(Scan__c = scan.Id, ArtifactType__c = 'ApexClass', FullName__c = 'Far', ApiVersion__c = 56.0);
+        insert new List<ArtifactSnapshot__c>{ near, far };
+        insert new List<Finding__c>{
+            new Finding__c(ArtifactSnapshot__c = near.Id, Severity__c = 'Warning', Category__c = 'Security', Summary__c = 'Check sharing'),
+            new Finding__c(ArtifactSnapshot__c = near.Id, Severity__c = 'Info', Category__c = 'Drift', Summary__c = 'Not a warning')
+        };
+        
+        String planId = ApiVersionUpdaterController.createChangePlan(scan.Id, '60.0', 'IncrementalOnly', false, null);
+        Map<String, DeploymentService.ChangeItemDto> items = new Map<String, DeploymentService.ChangeItemDto>();
+        for (DeploymentService.ChangeItemDto item : ApiVersionUpdaterController.getChangeItems(planId)) {
+            items.put(item.fullName, item);
+        }
+        Assert.areEqual('Eligible', items.get('Near').eligibility);
+        Assert.areEqual(new List<String>{ 'Check sharing' }, items.get('Near').warnings);
+        Assert.areEqual('Blocked', items.get('Far').eligibility);
+        // The plan screen looks for this wording to offer larger jumps.
+        Assert.isTrue(items.get('Far').blockReason.contains('4 versions behind'), items.get('Far').blockReason);
+    }
+    
+    @IsTest
     static void planBlocksInstalledPackageComponents() {
         Scan__c scan = new Scan__c(Status__c = 'Completed', TargetApiVersion__c = '60.0');
         insert scan;

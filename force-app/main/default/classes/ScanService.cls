@@ -1,5 +1,7 @@
 public with sharing class ScanService {
     
+    private static final Integer MAX_SOURCE_COMPONENTS = 500;
+    
     public class ScanRequestDto {
         @AuraEnabled public List<String> types;
         @AuraEnabled public String namespacePolicy;
@@ -337,16 +339,16 @@ public with sharing class ScanService {
                 insert snapshots;
             }
             
-            if (request.includeContent == true && snapshots.size() <= 500) {
-                processContentHashes(snapshots);
-            }
+            Decimal targetVersion = Decimal.valueOf(request.targetApiVersion);
+            Boolean checkSource = request.includeContent == true && snapshots.size() <= MAX_SOURCE_COMPONENTS;
+            Map<Id, List<Finding__c>> ruleFindings = checkSource
+                ? processSource(snapshots, targetVersion)
+                : new Map<Id, List<Finding__c>>();
             
             List<String> snapshotIds = new List<String>();
             for (ArtifactSnapshot__c snap : snapshots) {
                 snapshotIds.add(snap.Id);
             }
-            
-            Decimal targetVersion = Decimal.valueOf(request.targetApiVersion);
             
             String analysisRequest = JSON.serialize(new Map<String, Object>{
                 'scanId' => scanId,
@@ -354,10 +356,11 @@ public with sharing class ScanService {
                 'targetApiVersion' => targetVersion,
                 'includeBreakingChanges' => true,
                 'includeDeprecations' => true,
-                'includeCodeSmells' => false
+                'includeCodeSmells' => false,
+                'sourceChecked' => checkSource
             });
             
-            AnalysisService.analyzeSnapshots(analysisRequest);
+            AnalysisService.analyzeSnapshots(analysisRequest, ruleFindings);
         }
         
         private List<InventoryService.ArtifactDto> queryAllArtifactsOfType(String artifactType) {
@@ -390,7 +393,10 @@ public with sharing class ScanService {
             return allArtifacts;
         }
         
-        private void processContentHashes(List<ArtifactSnapshot__c> snapshots) {
+        // Reads each component's source once, to record its hash and to check it against the rules.
+        private Map<Id, List<Finding__c>> processSource(List<ArtifactSnapshot__c> snapshots, Decimal targetVersion) {
+            Map<Id, List<Finding__c>> ruleFindings = new Map<Id, List<Finding__c>>();
+            List<Rule__mdt> rules = AnalysisService.getActiveRules(targetVersion);
             Map<String, List<ArtifactSnapshot__c>> snapshotsByType = new Map<String, List<ArtifactSnapshot__c>>();
             
             for (ArtifactSnapshot__c snap : snapshots) {
@@ -400,38 +406,23 @@ public with sharing class ScanService {
                 snapshotsByType.get(snap.ArtifactType__c).add(snap);
             }
             
-            Map<String, ArtifactSnapshot__c> snapshotByArtifactId = new Map<String, ArtifactSnapshot__c>();
-            List<String> allArtifactIds = new List<String>();
-            
             for (String artifactType : snapshotsByType.keySet()) {
-                List<ArtifactSnapshot__c> typeSnapshots = snapshotsByType.get(artifactType);
-                Map<String, ArtifactSnapshot__c> artifactIdMap = bulkGetArtifactIds(typeSnapshots, artifactType);
-                snapshotByArtifactId.putAll(artifactIdMap);
-                allArtifactIds.addAll(artifactIdMap.keySet());
-            }
-            
-            for (String artifactType : snapshotsByType.keySet()) {
-                List<String> typeIds = new List<String>();
-                for (String artId : snapshotByArtifactId.keySet()) {
-                    ArtifactSnapshot__c snap = snapshotByArtifactId.get(artId);
-                    if (snap.ArtifactType__c == artifactType) {
-                        typeIds.add(artId);
-                    }
-                }
+                Map<String, ArtifactSnapshot__c> snapshotByArtifactId = bulkGetArtifactIds(snapshotsByType.get(artifactType), artifactType);
+                Set<String> artifactIds = snapshotByArtifactId.keySet();
+                String sourceField = ContentService.sourceField(artifactType);
+                String query = 'SELECT Id, ' + sourceField + ' FROM ' + artifactType + ' WHERE Id IN :artifactIds';
                 
-                if (!typeIds.isEmpty()) {
-                    Map<String, String> hashes = ContentService.fetchContentBatch(typeIds, artifactType);
-                    
-                    for (String artifactId : hashes.keySet()) {
-                        ArtifactSnapshot__c snap = snapshotByArtifactId.get(artifactId);
-                        if (snap != null) {
-                            snap.ContentHash__c = hashes.get(artifactId);
-                        }
-                    }
+                // Iterating the query directly keeps only one batch of source in memory.
+                for (SObject component : Database.query(query)) {
+                    ArtifactSnapshot__c snap = snapshotByArtifactId.get(component.Id);
+                    String source = (String) component.get(sourceField);
+                    snap.ContentHash__c = ContentService.computeHash(source);
+                    ruleFindings.put(snap.Id, AnalysisService.applyRules(snap, source, rules, targetVersion));
                 }
             }
             
             update snapshots;
+            return ruleFindings;
         }
         
         private Map<String, ArtifactSnapshot__c> bulkGetArtifactIds(List<ArtifactSnapshot__c> snapshots, String artifactType) {

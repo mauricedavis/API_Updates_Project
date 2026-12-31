@@ -25,6 +25,8 @@ public with sharing class DeploymentService {
         @AuraEnabled public Integer unitNumber;
         @AuraEnabled public String applyStatus;
         @AuraEnabled public String errorDetails;
+        /** Critical and Warning findings from the scan this plan came from. */
+        @AuraEnabled public List<String> warnings;
     }
     
     public static String createChangePlan(String scanId, String targetApiVersion, 
@@ -41,6 +43,7 @@ public with sharing class DeploymentService {
         }
         
         Decimal targetVersion = Decimal.valueOf(targetApiVersion);
+        Integer maxJump = SettingsService.getMaxVersionJump();
         
         Set<Id> snapshotIds = new Set<Id>();
         for (ArtifactSnapshot__c snap : snapshots) {
@@ -90,9 +93,10 @@ public with sharing class DeploymentService {
             );
             
             Decimal delta = targetVersion - snap.ApiVersion__c;
-            if (incrementPolicy == 'IncrementalOnly' && delta > 6) {
+            if (incrementPolicy == 'IncrementalOnly' && delta > maxJump) {
                 item.Eligibility__c = 'Blocked';
-                item.BlockReason__c = 'Version jump exceeds incremental policy limit (max 6)';
+                item.BlockReason__c = delta.intValue() + ' versions behind; your limit is ' + maxJump + 
+                    ' at a time. Pick a closer target version, or allow large jumps in Settings.';
             }
             
             Integer blockingFindings = blockingFindingsMap.containsKey(snap.Id) 
@@ -160,6 +164,7 @@ public with sharing class DeploymentService {
     
     public static List<ChangeItemDto> getChangeItems(String planId) {
         List<ChangeItemDto> dtos = new List<ChangeItemDto>();
+        Map<String, List<String>> warningsByComponent = getWarningsByComponent(planId);
         
         for (ChangeItem__c item : [
             SELECT Id, ChangePlan__c, ArtifactType__c, FullName__c,
@@ -181,10 +186,36 @@ public with sharing class DeploymentService {
             dto.unitNumber = Integer.valueOf(item.UnitNumber__c);
             dto.applyStatus = item.ApplyStatus__c;
             dto.errorDetails = item.ErrorDetails__c;
+            List<String> warnings = warningsByComponent.get(ContainerDeployService.componentKey(item.ArtifactType__c, item.FullName__c));
+            dto.warnings = warnings == null ? new List<String>() : warnings;
             dtos.add(dto);
         }
         
         return dtos;
+    }
+    
+    private static Map<String, List<String>> getWarningsByComponent(String planId) {
+        Map<String, List<String>> warnings = new Map<String, List<String>>();
+        Id scanId = [SELECT CreatedFromScan__c FROM ChangePlan__c WHERE Id = :planId].CreatedFromScan__c;
+        if (scanId == null) {
+            return warnings;
+        }
+        for (Finding__c finding : [
+            SELECT Summary__c, ArtifactSnapshot__r.ArtifactType__c, ArtifactSnapshot__r.FullName__c
+            FROM Finding__c
+            WHERE ArtifactSnapshot__r.Scan__c = :scanId
+            AND Severity__c IN ('Critical', 'Warning')
+            ORDER BY Severity__c
+        ]) {
+            String key = ContainerDeployService.componentKey(
+                finding.ArtifactSnapshot__r.ArtifactType__c, finding.ArtifactSnapshot__r.FullName__c
+            );
+            if (!warnings.containsKey(key)) {
+                warnings.put(key, new List<String>());
+            }
+            warnings.get(key).add(finding.Summary__c);
+        }
+        return warnings;
     }
     
     /** Files and source are held in memory while the backup is taken. */

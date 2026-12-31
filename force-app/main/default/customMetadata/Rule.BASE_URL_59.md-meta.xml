@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>getSalesforceBaseUrl removed</label>
+    <protected>false</protected>
+    <values>
+        <field>AppliesToType__c</field>
+        <value xsi:type="xsd:string">All</value>
+    </values>
+    <values>
+        <field>Blocking__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>Category__c</field>
+        <value xsi:type="xsd:string">DeprecatedAPI</value>
+    </values>
+    <values>
+        <field>ChangedInVersion__c</field>
+        <value xsi:type="xsd:double">59.0</value>
+    </values>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">URL.getSalesforceBaseUrl() was removed in API 59.0, so this code will not compile.</value>
+    </values>
+    <values>
+        <field>Pack__c</field>
+        <value xsi:type="xsd:string">Salesforce_API_Changes</value>
+    </values>
+    <values>
+        <field>PatternType__c</field>
+        <value xsi:type="xsd:string">Contains</value>
+    </values>
+    <values>
+        <field>Pattern__c</field>
+        <value xsi:type="xsd:string">getSalesforceBaseUrl</value>
+    </values>
+    <values>
+        <field>RuleId__c</field>
+        <value xsi:type="xsd:string">BASE_URL_59</value>
+    </values>
+    <values>
+        <field>Severity__c</field>
+        <value xsi:type="xsd:string">Critical</value>
+    </values>
+    <values>
+        <field>SuggestedAction__c</field>
+        <value xsi:type="xsd:string">Replace it with URL.getOrgDomainUrl() or URL.getCurrentRequestUrl().</value>
+    </values>
+</CustomMetadata>

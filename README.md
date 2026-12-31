@@ -190,7 +190,7 @@ The app reaches the Tooling API through a Named Credential. The Setup Wizard in 
 
 1. **Configure Settings**
    - Click the gear icon in the header to open Settings
-   - Set your target API version (e.g., 56.0)
+   - Pick your target API version on the dashboard. It starts at the latest version your org supports.
    - Choose scope policy (Custom Only, All, etc.)
    - Select component types to include
 

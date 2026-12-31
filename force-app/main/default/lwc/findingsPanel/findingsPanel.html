@@ -7,6 +7,13 @@
                     <lightning-badge label={totalNonCompliant} class="count-badge"></lightning-badge>
                 </div>
 
+                <template lwc:if={sourceUnchecked}>
+                    <div class="slds-notify slds-notify_alert slds-alert_warning slds-m-around_medium" role="alert" data-id="source-unchecked">
+                        This scan covers more than 500 components, so their code was not checked for Salesforce changes.
+                        To check the code, choose fewer component types in Settings and scan again.
+                    </div>
+                </template>
+
                 <template lwc:if={isLoading}>
                     <div class="slds-p-around_large slds-text-align_center">
                         <lightning-spinner alternative-text="Loading..." size="medium"></lightning-spinner>

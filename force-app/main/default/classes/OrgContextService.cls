@@ -6,7 +6,6 @@ public with sharing class OrgContextService {
         @AuraEnabled public String instanceName;
         @AuraEnabled public Boolean isSandbox;
         @AuraEnabled public String namespacePrefix;
-        @AuraEnabled public String apiVersion;
         @AuraEnabled public String userId;
         @AuraEnabled public String userName;
         @AuraEnabled public Boolean hasAnalyzerAccess;
@@ -28,7 +27,6 @@ public with sharing class OrgContextService {
         ctx.instanceName = org.InstanceName;
         ctx.isSandbox = org.IsSandbox;
         ctx.namespacePrefix = org.NamespacePrefix;
-        ctx.apiVersion = getCurrentApiVersion();
         ctx.userId = UserInfo.getUserId();
         ctx.userName = UserInfo.getUserName();
         ctx.hasAnalyzerAccess = AccessService.canAnalyze();
@@ -36,10 +34,6 @@ public with sharing class OrgContextService {
         ctx.isWriteModeEnabled = getWriteModeEnabled();
         
         return ctx;
-    }
-    
-    private static String getCurrentApiVersion() {
-        return '65.0';
     }
     
     private static Boolean getWriteModeEnabled() {

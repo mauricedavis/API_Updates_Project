@@ -83,37 +83,19 @@ public with sharing class ContentService {
         return normalized;
     }
     
-    public static Map<String, String> fetchContentBatch(List<String> artifactIds, String artifactType) {
-        Map<String, String> hashes = new Map<String, String>();
-        
+    /** Field that holds the source of a component type. Rejects anything that is not a known type. */
+    public static String sourceField(String artifactType) {
         switch on artifactType {
-            when 'ApexClass' {
-                for (ApexClass cls : [SELECT Id, Body FROM ApexClass WHERE Id IN :artifactIds]) {
-                    String content = cls.Body != null ? cls.Body : '';
-                    hashes.put(cls.Id, computeHash(content));
-                }
+            when 'ApexClass', 'ApexTrigger' {
+                return 'Body';
             }
-            when 'ApexTrigger' {
-                for (ApexTrigger trg : [SELECT Id, Body FROM ApexTrigger WHERE Id IN :artifactIds]) {
-                    String content = trg.Body != null ? trg.Body : '';
-                    hashes.put(trg.Id, computeHash(content));
-                }
+            when 'ApexPage', 'ApexComponent' {
+                return 'Markup';
             }
-            when 'ApexPage' {
-                for (ApexPage pg : [SELECT Id, Markup FROM ApexPage WHERE Id IN :artifactIds]) {
-                    String content = pg.Markup != null ? pg.Markup : '';
-                    hashes.put(pg.Id, computeHash(content));
-                }
-            }
-            when 'ApexComponent' {
-                for (ApexComponent cmp : [SELECT Id, Markup FROM ApexComponent WHERE Id IN :artifactIds]) {
-                    String content = cmp.Markup != null ? cmp.Markup : '';
-                    hashes.put(cmp.Id, computeHash(content));
-                }
+            when else {
+                throw AccessService.error('Unsupported artifact type: ' + artifactType);
             }
         }
-        
-        return hashes;
     }
     
     public static String getContentExcerpt(String content, Integer maxLength) {

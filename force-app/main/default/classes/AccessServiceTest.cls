@@ -78,13 +78,23 @@ private class AccessServiceTest {
     }
     
     @IsTest
+    static void writeModeIsRecorded() {
+        Assert.isFalse(ApiVersionUpdaterController.getOrgContext().isWriteModeEnabled);
+        ApiVersionUpdaterController.setWriteModeEnabled(true);
+        Assert.isTrue(ApiVersionUpdaterController.getOrgContext().isWriteModeEnabled);
+    }
+    
+    @IsTest
     static void scanRunsAndSettingsAreSaved() {
+        // Unsaved settings make a callout, which Salesforce does not allow after a record change.
+        Test.setMock(HttpCalloutMock.class, new ToolingApiMock());
+        SettingsService.SettingsDto settings = ApiVersionUpdaterController.getSettings();
+        
         Test.startTest();
         String scanId = ApiVersionUpdaterController.startScan('{"types":["ApexTrigger"],"namespacePolicy":"CustomOnly","targetApiVersion":"60.0"}');
         Test.stopTest();
         Assert.areEqual('Completed', ApiVersionUpdaterController.getScanStatus(scanId).status);
         
-        SettingsService.SettingsDto settings = ApiVersionUpdaterController.getSettings();
         settings.targetApiVersion = '66.0';
         ApiVersionUpdaterController.saveSettings(JSON.serialize(settings));
         Assert.areEqual('66.0', ApiVersionUpdaterController.getSettings().targetApiVersion);
