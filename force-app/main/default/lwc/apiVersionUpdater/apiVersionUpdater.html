@@ -97,6 +97,9 @@
                                 compliance-metrics={complianceMetrics}
                                 target-version={settings.targetApiVersion}
                                 scope-policy={settings.scopePolicy}
+                                version-options={apiVersionOptions}
+                                latest-version={latestApiVersion}
+                                ontargetchange={handleTargetChange}
                                 onrefresh={handleInventoryRefresh}
                                 onstartscan={handleStartScan}
                                 ontypechange={handleTypeChange}>
@@ -208,6 +211,8 @@
                                     change-plan={changePlan}
                                     change-items={changeItems}
                                     deployment-run-id={currentDeploymentRunId}
+                                    create-backup={settings.enableRollbackStorage}
+                                    onallowlargejumps={handleAllowLargeJumps}
                                     onexecuteplan={handleExecutePlan}
                                     onplanreset={handlePlanReset}
                                     onquickfix={handleQuickFix}>
@@ -238,6 +243,7 @@
                                     target-version={settings.targetApiVersion}
                                     scope-policy={settings.scopePolicy}
                                     scan-alerts-count={alertsCount}
+                                    source-unchecked={isSourceUnchecked}
                                     oncreateplan={handleCreatePlan}
                                     onshowerror={handleShowError}>
                                 </c-findings-panel>
@@ -270,11 +276,11 @@
                                 <div class="slds-modal__content slds-p-around_medium">
                                     <div class="slds-grid slds-gutters">
                                         <div class="slds-col slds-size_1-of-2">
-                                            <lightning-card title="Scan Settings">
+                                            <lightning-card title="What to check">
                                                 <div class="slds-p-horizontal_medium">
                                                     <lightning-combobox
                                                         name="targetApiVersion"
-                                                        label="Target API Version"
+                                                        label="Upgrade components to"
                                                         value={settings.targetApiVersion}
                                                         options={apiVersionOptions}
                                                         onchange={handleSettingChange}>
@@ -282,7 +288,7 @@
 
                                                     <lightning-dual-listbox
                                                         name="includedTypes"
-                                                        label="Component Types"
+                                                        label="Component types"
                                                         source-label="Available"
                                                         selected-label="Selected"
                                                         options={componentTypeOptions}
@@ -293,7 +299,7 @@
 
                                                     <lightning-combobox
                                                         name="scopePolicy"
-                                                        label="Scope Policy"
+                                                        label="Which components"
                                                         value={settings.scopePolicy}
                                                         options={scopePolicyOptions}
                                                         onchange={handleSettingChange}
@@ -304,11 +310,11 @@
                                         </div>
 
                                         <div class="slds-col slds-size_1-of-2">
-                                            <lightning-card title="Deployment Settings">
+                                            <lightning-card title="How to upgrade">
                                                 <div class="slds-p-horizontal_medium">
                                                     <lightning-combobox
                                                         name="incrementPolicy"
-                                                        label="Increment Policy"
+                                                        label="Upgrade size"
                                                         value={settings.incrementPolicy}
                                                         options={incrementPolicyOptions}
                                                         onchange={handleSettingChange}>
@@ -317,22 +323,23 @@
                                                     <lightning-input
                                                         type="number"
                                                         name="maxDeltaPerDeploy"
-                                                        label="Max Version Delta per Deploy"
+                                                        label="Most versions to move in one step"
                                                         value={settings.maxDeltaPerDeploy}
                                                         min="1"
                                                         max="20"
+                                                        disabled={allowsAnyJump}
                                                         onchange={handleSettingChange}
                                                         class="slds-m-top_medium">
                                                     </lightning-input>
 
-                                                    <lightning-checkbox-group
-                                                        name="deployOptions"
-                                                        label="Deploy Options"
-                                                        options={deployOptionsList}
-                                                        value={selectedDeployOptions}
-                                                        onchange={handleDeployOptionsChange}
+                                                    <lightning-input
+                                                        type="checkbox"
+                                                        name="enableRollbackStorage"
+                                                        label="Back up components before upgrading (recommended)"
+                                                        checked={settings.enableRollbackStorage}
+                                                        onchange={handleSettingChange}
                                                         class="slds-m-top_medium">
-                                                    </lightning-checkbox-group>
+                                                    </lightning-input>
                                                 </div>
                                             </lightning-card>
                                         </div>

@@ -14,6 +14,21 @@ const VALIDATION_GROUP_SIZE = 20;
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLLS = 150;
 
+// Matches DeploymentService.MAX_ITEMS_PER_RUN.
+const MAX_ITEMS_PER_RUN = 100;
+const RISK_LEVELS = [
+    { value: 'Low', label: 'Low risk', description: 'Up to 5 versions behind, with no warnings' },
+    { value: 'Medium', label: 'Review first', description: '6 to 10 versions behind, or has a warning' },
+    { value: 'High', label: 'High risk', description: 'More than 10 versions behind' }
+];
+
+const getRiskLevel = (item) => {
+    const gap = item.targetApiVersion - item.currentApiVersion;
+    if (gap > 10) return 'High';
+    if (gap > 5 || item.warnings?.length > 0) return 'Medium';
+    return 'Low';
+};
+
 const wait = (ms) => new Promise((resolve) => {
     // eslint-disable-next-line @lwc/lwc/no-async-operation
     setTimeout(resolve, ms);
@@ -23,6 +38,15 @@ export default class ChangePlanPanel extends LightningElement {
     @api changePlan = {};
     @api changeItems = [];
     @api deploymentRunId;
+
+    /** Starting value of the backup switch, from Settings. */
+    @api
+    get createBackup() {
+        return this.createBackupBeforeDeploy;
+    }
+    set createBackup(value) {
+        this.createBackupBeforeDeploy = value !== false;
+    }
 
     @track eligibilityFilter = 'all';
     @track sortedBy = 'unitNumber';
@@ -87,6 +111,13 @@ export default class ChangePlanPanel extends LightningElement {
             sortable: true,
             initialWidth: 90,
             typeAttributes: { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+        },
+        { 
+            label: 'Risk', 
+            fieldName: 'riskLabel', 
+            type: 'text',
+            sortable: true,
+            initialWidth: 110
         },
         { 
             label: 'Eligibility', 
@@ -762,6 +793,29 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
         return this.changeItems?.filter(item => item.eligibility === 'Eligible') || [];
     }
 
+    get riskGroups() {
+        return RISK_LEVELS.map(level => {
+            const count = this.getIdsAtRisk(level.value).length;
+            const selectable = Math.min(count, MAX_ITEMS_PER_RUN);
+            return {
+                ...level,
+                count,
+                isEmpty: count === 0,
+                buttonLabel: count > selectable ? `Select first ${selectable}` : `Select ${selectable}`
+            };
+        });
+    }
+
+    getIdsAtRisk(riskLevel) {
+        return this.eligibleItems
+            .filter(item => item.applyStatus !== 'Applied' && getRiskLevel(item) === riskLevel)
+            .map(item => item.id);
+    }
+
+    get tooFarBehindCount() {
+        return this.changeItems?.filter(item => item.blockReason?.includes('versions behind')).length || 0;
+    }
+
     get eligibleCount() {
         return this.eligibleItems.length;
     }
@@ -800,6 +854,7 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
             
             return {
                 ...item,
+                riskLabel: RISK_LEVELS.find(level => level.value === getRiskLevel(item)).label,
                 eligibilityClass: item.eligibility === 'Eligible' ? 'slds-text-color_success' : 'slds-text-color_error',
                 validationStatus: this.getValidationStatus(item, isValidated, validationError),
                 validationClass: this.getValidationClass(item, isValidated, validationError),
@@ -807,7 +862,7 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
                 validationError: validationError || null,
                 statusClass: this.getStatusClass(item.applyStatus),
                 applyStatusClass: this.getApplyStatusClass(item.applyStatus),
-                displayNotes: validationError || item.errorDetails || item.blockReason || ''
+                displayNotes: validationError || item.errorDetails || item.blockReason || item.warnings?.join(' ') || ''
             };
         });
 
@@ -1041,7 +1096,7 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
     }
 
     connectedCallback() {
-        this.selectAllEligible();
+        this.selectRisk('Low');
         if (this.changePlan?.status === 'Failed') {
             this.loadDeploymentError();
         }
@@ -1060,6 +1115,20 @@ User u = new User(Username = uniqueValue + '@test.com', ...);`
 
     selectAllEligible() {
         this.selectedItemIds = this.eligibleItems.map(item => item.id);
+    }
+
+    selectRisk(riskLevel) {
+        this.selectedItemIds = this.getIdsAtRisk(riskLevel).slice(0, MAX_ITEMS_PER_RUN);
+    }
+
+    handleSelectRisk(event) {
+        this.selectRisk(event.target.dataset.risk);
+        this.validationComplete = false;
+        this.validationResults = null;
+    }
+
+    handleAllowLargeJumps() {
+        this.dispatchEvent(new CustomEvent('allowlargejumps'));
     }
 
     handleFilterChange(event) {

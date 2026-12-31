@@ -1,6 +1,8 @@
 public with sharing class SettingsService {
     
-    private static final String SETTINGS_KEY = 'ApiVersionUpdater_Settings';
+    // Used until the Named Credential is set up and the org can report its own latest version.
+    private static final Decimal FALLBACK_VERSION = 65.0;
+    private static final Integer DEFAULT_MAX_JUMP = 6;
     
     public class SettingsDto {
         @AuraEnabled public List<String> includedTypes;
@@ -19,20 +21,39 @@ public with sharing class SettingsService {
         public SettingsDto() {
             this.includedTypes = new List<String>{'ApexClass', 'ApexTrigger', 'ApexPage', 'ApexComponent'};
             this.scopePolicy = 'CustomOnly';
-            this.targetApiVersion = '65.0';
             this.perTypeTargets = new Map<String, String>();
             this.incrementPolicy = 'IncrementalOnly';
-            this.maxDeltaPerDeploy = 6;
+            this.maxDeltaPerDeploy = DEFAULT_MAX_JUMP;
             this.baselineMode = 'InstallTime';
             this.contentRetention = 'HashOnly';
             this.validateOnlyDefault = true;
             this.testPolicy = 'RunSpecifiedTests';
             this.maxComponentsPerUnit = 50;
-            this.enableRollbackStorage = false;
+            this.enableRollbackStorage = true;
         }
     }
     
+    /** Saved settings. The target is the org's latest version until someone chooses another. */
     public static SettingsDto getSettings() {
+        SettingsDto settings = readSettings();
+        if (String.isBlank(settings.targetApiVersion)) {
+            settings.targetApiVersion = getLatestVersion().setScale(1).toPlainString();
+        }
+        return settings;
+    }
+    
+    /** Largest upgrade allowed in one step. Makes no callout, so it is safe to use before DML. */
+    public static Integer getMaxVersionJump() {
+        Integer maxJump = readSettings().maxDeltaPerDeploy;
+        return maxJump == null || maxJump < 1 ? DEFAULT_MAX_JUMP : maxJump;
+    }
+    
+    private static Decimal getLatestVersion() {
+        Decimal latest = ToolingApiService.getLatestApiVersion();
+        return latest == null ? FALLBACK_VERSION : latest;
+    }
+    
+    private static SettingsDto readSettings() {
         List<AuditEvent__c> settingsEvents = [
             SELECT DetailsJson__c 
             FROM AuditEvent__c 
@@ -122,9 +143,7 @@ public with sharing class SettingsService {
     
     public static List<String> getAvailableApiVersions() {
         List<String> versions = new List<String>();
-        // Falls back to 65.0 until the Named Credential is set up.
-        Decimal latest = ToolingApiService.getLatestApiVersion();
-        for (Integer i = latest == null ? 65 : latest.intValue(); i >= 21; i--) {
+        for (Integer i = getLatestVersion().intValue(); i >= 21; i--) {
             versions.add(String.valueOf(i) + '.0');
         }
         return versions;

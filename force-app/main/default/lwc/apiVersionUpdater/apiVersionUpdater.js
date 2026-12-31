@@ -30,16 +30,23 @@ import updateSessionDeploymentRun from '@salesforce/apex/ApiVersionUpdaterContro
 import clearSession from '@salesforce/apex/ApiVersionUpdaterController.clearSession';
 import getDeploymentRunDetails from '@salesforce/apex/ApiVersionUpdaterController.getDeploymentRunDetails';
 
+const COMPONENT_TYPE_LABELS = {
+    ApexClass: 'Apex Classes',
+    ApexTrigger: 'Apex Triggers',
+    ApexPage: 'Visualforce Pages',
+    ApexComponent: 'Visualforce Components'
+};
+
 export default class ApiVersionUpdater extends LightningElement {
     @track orgContext = {};
     @track settings = {
         includedTypes: ['ApexClass', 'ApexTrigger', 'ApexPage', 'ApexComponent'],
         scopePolicy: 'CustomOnly',
-        targetApiVersion: '65.0',
         incrementPolicy: 'IncrementalOnly',
         maxDeltaPerDeploy: 6,
-        validateOnlyDefault: true
+        enableRollbackStorage: true
     };
+    settingsBeforeEdit = null;
     @track inventoryCounts = {};
     @track versionDistribution = {};
     @track complianceMetrics = null;
@@ -74,19 +81,14 @@ export default class ApiVersionUpdater extends LightningElement {
     pollInterval = null;
 
     scopePolicyOptions = [
-        { label: 'Custom Components Only', value: 'CustomOnly' },
-        { label: 'Managed Packages Only', value: 'PackageOnly' },
-        { label: 'All Components', value: 'All' }
+        { label: 'Components built in this org', value: 'CustomOnly' },
+        { label: 'Installed packages (view only)', value: 'PackageOnly' },
+        { label: 'Both', value: 'All' }
     ];
 
     incrementPolicyOptions = [
-        { label: 'Incremental Only (max 6 versions)', value: 'IncrementalOnly' },
-        { label: 'Allow Large Jumps', value: 'AllowJumps' }
-    ];
-
-    deployOptionsList = [
-        { label: 'Validate Only (do not deploy)', value: 'validateOnly' },
-        { label: 'Enable Rollback Storage', value: 'enableRollback' }
+        { label: 'Small steps only (safer)', value: 'IncrementalOnly' },
+        { label: 'Any number of versions at once', value: 'AllowJumps' }
     ];
 
     get orgTypeLabel() {
@@ -108,7 +110,19 @@ export default class ApiVersionUpdater extends LightningElement {
     }
 
     get componentTypeOptions() {
-        return this.componentTypes.map(t => ({ label: t, value: t }));
+        return this.componentTypes.map(t => ({ label: COMPONENT_TYPE_LABELS[t] || t, value: t }));
+    }
+
+    get latestApiVersion() {
+        return this.apiVersions[0];
+    }
+
+    get allowsAnyJump() {
+        return this.settings.incrementPolicy === 'AllowJumps';
+    }
+
+    get isSourceUnchecked() {
+        return this.currentScan?.summary?.sourceChecked === false;
     }
 
     get hasFindings() {
@@ -325,13 +339,6 @@ export default class ApiVersionUpdater extends LightningElement {
         return !this.hasDeploymentRun;
     }
 
-    get selectedDeployOptions() {
-        const options = [];
-        if (this.settings.validateOnlyDefault) options.push('validateOnly');
-        if (this.settings.enableRollbackStorage) options.push('enableRollback');
-        return options;
-    }
-
     connectedCallback() {
         this.loadInitialData();
     }
@@ -458,8 +465,7 @@ export default class ApiVersionUpdater extends LightningElement {
     
     async loadComplianceMetrics() {
         try {
-            const targetVersionStr = this.settings.targetApiVersion || '65.0';
-            const targetVersion = parseFloat(targetVersionStr);
+            const targetVersion = parseFloat(this.settings.targetApiVersion);
             const scopePolicy = this.settings.scopePolicy || 'CustomOnly';
             
             console.log('Loading compliance metrics with target:', targetVersion, 'scope:', scopePolicy);
@@ -537,18 +543,41 @@ export default class ApiVersionUpdater extends LightningElement {
 
         if (field === 'includedTypes') {
             value = event.detail.value;
+        } else if (field === 'enableRollbackStorage') {
+            value = event.target.checked;
+        } else if (field === 'maxDeltaPerDeploy') {
+            value = Number(value);
         }
 
         this.settings = { ...this.settings, [field]: value };
     }
 
-    handleDeployOptionsChange(event) {
-        const selected = event.detail.value;
-        this.settings = {
-            ...this.settings,
-            validateOnlyDefault: selected.includes('validateOnly'),
-            enableRollbackStorage: selected.includes('enableRollback')
-        };
+    async saveSettingChange(change) {
+        try {
+            this.settings = await saveSettings({ settingsJson: JSON.stringify({ ...this.settings, ...change }) });
+            return true;
+        } catch (err) {
+            this.showToast('Error', this.extractErrorMessage(err), 'error');
+            return false;
+        }
+    }
+
+    async handleTargetChange(event) {
+        const { targetApiVersion } = event.detail;
+        if (!(await this.saveSettingChange({ targetApiVersion }))) {
+            return;
+        }
+        await this.loadComplianceMetrics();
+        if (this.hasScan) {
+            this.showToast('Target Updated', `Run a new scan to check your components against version ${targetApiVersion}.`, 'info');
+        }
+    }
+
+    async handleAllowLargeJumps() {
+        const { scanId, targetApiVersion } = this.changePlan;
+        if (await this.saveSettingChange({ incrementPolicy: 'AllowJumps' })) {
+            await this.handleCreatePlan({ detail: { scanId, targetApiVersion } });
+        }
     }
 
     async handleSaveSettings() {
@@ -705,7 +734,7 @@ export default class ApiVersionUpdater extends LightningElement {
                 scanId,
                 targetApiVersion: targetApiVersion || this.settings.targetApiVersion,
                 incrementPolicy: incrementPolicy || this.settings.incrementPolicy,
-                validateOnly: validateOnly !== undefined ? validateOnly : this.settings.validateOnlyDefault,
+                validateOnly: validateOnly === true,
                 testPolicy: testPolicy || 'RunSpecifiedTests'
             });
 
@@ -713,7 +742,7 @@ export default class ApiVersionUpdater extends LightningElement {
                 scanId,
                 targetApiVersion: targetApiVersion || this.settings.targetApiVersion,
                 incrementPolicy: incrementPolicy || this.settings.incrementPolicy,
-                validateOnly: validateOnly !== undefined ? validateOnly : this.settings.validateOnlyDefault,
+                validateOnly: validateOnly === true,
                 testPolicy: testPolicy || 'RunSpecifiedTests'
             });
 
@@ -1055,10 +1084,12 @@ export default class ApiVersionUpdater extends LightningElement {
     }
 
     handleSettingsClick() {
+        this.settingsBeforeEdit = this.settings;
         this.showSettingsModal = true;
     }
 
     handleCloseSettings() {
+        this.settings = this.settingsBeforeEdit;
         this.showSettingsModal = false;
     }
 

@@ -1,5 +1,9 @@
 public with sharing class AnalysisService {
     
+    // Apex stops a transaction whose regular expressions read too much text, and that cannot be caught.
+    private static final Integer MAX_REGEX_LENGTH = 250000;
+    private static final Integer MAX_SUMMARY_LENGTH = 255;
+    
     public class AnalysisRequestDto {
         @AuraEnabled public String scanId;
         @AuraEnabled public List<String> snapshotIds;
@@ -7,6 +11,8 @@ public with sharing class AnalysisService {
         @AuraEnabled public Boolean includeBreakingChanges;
         @AuraEnabled public Boolean includeDeprecations;
         @AuraEnabled public Boolean includeCodeSmells;
+        /** False when the scan was too large to read component source. */
+        @AuraEnabled public Boolean sourceChecked;
     }
     
     public class AnalysisResultDto {
@@ -17,6 +23,7 @@ public with sharing class AnalysisService {
         @AuraEnabled public Integer warningCount;
         @AuraEnabled public Integer infoCount;
         @AuraEnabled public Integer blockingCount;
+        @AuraEnabled public Boolean sourceChecked;
         @AuraEnabled public List<FindingDto> findings;
     }
     
@@ -35,7 +42,11 @@ public with sharing class AnalysisService {
         @AuraEnabled public Boolean isBlocking;
     }
     
-    public static AnalysisResultDto analyzeSnapshots(String requestJson) {
+    /**
+     * Saves the findings for a scan and completes it.
+     * ruleFindings holds the results of applyRules by snapshot Id.
+     */
+    public static AnalysisResultDto analyzeSnapshots(String requestJson, Map<Id, List<Finding__c>> ruleFindings) {
         AnalysisRequestDto request = (AnalysisRequestDto) JSON.deserialize(
             requestJson, 
             AnalysisRequestDto.class
@@ -43,6 +54,7 @@ public with sharing class AnalysisService {
         
         AnalysisResultDto result = new AnalysisResultDto();
         result.scanId = request.scanId;
+        result.sourceChecked = request.sourceChecked;
         result.findings = new List<FindingDto>();
         result.criticalCount = 0;
         result.warningCount = 0;
@@ -50,31 +62,24 @@ public with sharing class AnalysisService {
         result.blockingCount = 0;
         
         List<ArtifactSnapshot__c> snapshots = [
-            SELECT Id, ArtifactType__c, FullName__c, DeveloperName__c, 
-                   ApiVersion__c, ContentHash__c, BaselineHash__c, 
-                   ChangedFromBaseline__c, ContentExcerpt__c
+            SELECT Id, ArtifactType__c, FullName__c, ApiVersion__c, ChangedFromBaseline__c
             FROM ArtifactSnapshot__c
             WHERE Id IN :request.snapshotIds
         ];
         
         result.totalAnalyzed = snapshots.size();
         
-        List<Rule__mdt> rules = getActiveRules(request.targetApiVersion);
-        
         List<Finding__c> findingsToInsert = new List<Finding__c>();
         
         for (ArtifactSnapshot__c snapshot : snapshots) {
-            List<Finding__c> snapshotFindings = analyzeSnapshot(
-                snapshot, 
-                rules, 
-                request.targetApiVersion
-            );
+            List<Finding__c> snapshotFindings = analyzeSnapshot(snapshot, request.targetApiVersion);
+            if (ruleFindings.containsKey(snapshot.Id)) {
+                snapshotFindings.addAll(ruleFindings.get(snapshot.Id));
+            }
             
             for (Finding__c finding : snapshotFindings) {
                 findingsToInsert.add(finding);
-                
-                FindingDto dto = findingToDto(finding, snapshot.FullName__c);
-                result.findings.add(dto);
+                result.findings.add(findingToDto(finding, snapshot.FullName__c));
                 
                 switch on finding.Severity__c {
                     when 'Critical' {
@@ -109,31 +114,113 @@ public with sharing class AnalysisService {
         return result;
     }
     
-    private static List<Rule__mdt> getActiveRules(Decimal targetVersion) {
-        try {
-            return [
-                SELECT Id, RuleId__c, Severity__c, Category__c, AppliesToType__c,
-                       PatternType__c, Pattern__c, Description__c, SuggestedAction__c,
-                       Blocking__c, VersionDeltaMin__c, VersionDeltaMax__c,
-                       Pack__r.DeveloperName, Pack__r.Enabled__c
-                FROM Rule__mdt
-                WHERE Pack__r.Enabled__c = true
-                AND (Pack__r.MaxApiVersion__c = null OR Pack__r.MaxApiVersion__c >= :targetVersion)
-                AND (Pack__r.MinApiVersion__c = null OR Pack__r.MinApiVersion__c <= :targetVersion)
-            ];
-        } catch (Exception e) {
-            System.debug('No rules found or error querying rules: ' + e.getMessage());
-            return new List<Rule__mdt>();
+    public static List<Rule__mdt> getActiveRules(Decimal targetVersion) {
+        return [
+            SELECT Id, RuleId__c, Severity__c, Category__c, AppliesToType__c,
+                   PatternType__c, Pattern__c, Description__c, SuggestedAction__c,
+                   Blocking__c, VersionDeltaMin__c, VersionDeltaMax__c, ChangedInVersion__c
+            FROM Rule__mdt
+            WHERE Pack__r.Enabled__c = true
+            AND (Pack__r.MaxApiVersion__c = null OR Pack__r.MaxApiVersion__c >= :targetVersion)
+            AND (Pack__r.MinApiVersion__c = null OR Pack__r.MinApiVersion__c <= :targetVersion)
+        ];
+    }
+    
+    /** Checks one component's source. Nothing is saved, so the source never has to be stored. */
+    public static List<Finding__c> applyRules(ArtifactSnapshot__c snapshot, String source, 
+                                              List<Rule__mdt> rules, Decimal targetVersion) {
+        List<Finding__c> findings = new List<Finding__c>();
+        if (String.isBlank(source) || snapshot.ApiVersion__c == null || snapshot.ApiVersion__c >= targetVersion) {
+            return findings;
+        }
+        
+        for (Rule__mdt rule : rules) {
+            if (!isRelevant(rule, snapshot, targetVersion)) {
+                continue;
+            }
+            String evidence = findMatch(rule, source);
+            if (evidence != null) {
+                findings.add(createRuleFinding(snapshot, rule, evidence, targetVersion - snapshot.ApiVersion__c));
+            }
+        }
+        return findings;
+    }
+    
+    private static Boolean isRelevant(Rule__mdt rule, ArtifactSnapshot__c snapshot, Decimal targetVersion) {
+        if (rule.AppliesToType__c != null && 
+            rule.AppliesToType__c != 'All' &&
+            rule.AppliesToType__c != snapshot.ArtifactType__c) {
+            return false;
+        }
+        
+        Decimal changedIn = rule.ChangedInVersion__c;
+        if (changedIn != null && (snapshot.ApiVersion__c >= changedIn || targetVersion < changedIn)) {
+            return false;
+        }
+        
+        Decimal versionDelta = targetVersion - snapshot.ApiVersion__c;
+        return (rule.VersionDeltaMin__c == null || versionDelta >= rule.VersionDeltaMin__c) &&
+               (rule.VersionDeltaMax__c == null || versionDelta <= rule.VersionDeltaMax__c);
+    }
+    
+    /** The matching text, or null when the rule does not match. */
+    private static String findMatch(Rule__mdt rule, String source) {
+        if (String.isBlank(rule.Pattern__c)) {
+            return null;
+        }
+        
+        switch on rule.PatternType__c {
+            when 'Regex' {
+                if (source.length() > MAX_REGEX_LENGTH) {
+                    return null;
+                }
+                Matcher m = Pattern.compile(rule.Pattern__c).matcher(source);
+                return m.find() ? m.group().trim() : null;
+            }
+            when 'Contains' {
+                return source.containsIgnoreCase(rule.Pattern__c) ? extractContext(source, rule.Pattern__c) : null;
+            }
+            when else {
+                return null;
+            }
         }
     }
     
-    private static List<Finding__c> analyzeSnapshot(ArtifactSnapshot__c snapshot, 
-                                                     List<Rule__mdt> rules,
-                                                     Decimal targetVersion) {
+    private static Finding__c createRuleFinding(ArtifactSnapshot__c snapshot, Rule__mdt rule, 
+                                                String evidence, Decimal versionDelta) {
+        return new Finding__c(
+            ArtifactSnapshot__c = snapshot.Id,
+            Severity__c = toFindingSeverity(rule.Severity__c),
+            Category__c = rule.Category__c,
+            RuleId__c = rule.RuleId__c,
+            Summary__c = rule.Description__c == null ? rule.RuleId__c : rule.Description__c.left(MAX_SUMMARY_LENGTH),
+            Details__c = 'Found in source: ' + evidence.abbreviate(200),
+            Evidence__c = evidence,
+            SuggestedAction__c = rule.SuggestedAction__c,
+            VersionDelta__c = String.valueOf(versionDelta),
+            IsBlocking__c = rule.Blocking__c == true
+        );
+    }
+    
+    // Rules use five levels. The app counts, filters and displays three.
+    private static String toFindingSeverity(String ruleSeverity) {
+        switch on ruleSeverity {
+            when 'Critical' {
+                return 'Critical';
+            }
+            when 'High', 'Medium' {
+                return 'Warning';
+            }
+            when else {
+                return 'Info';
+            }
+        }
+    }
+    
+    private static List<Finding__c> analyzeSnapshot(ArtifactSnapshot__c snapshot, Decimal targetVersion) {
         List<Finding__c> findings = new List<Finding__c>();
         
         Decimal versionDelta = targetVersion - snapshot.ApiVersion__c;
-        
         if (versionDelta > 10) {
             findings.add(createVersionJumpFinding(snapshot, versionDelta));
         }
@@ -142,85 +229,7 @@ public with sharing class AnalysisService {
             findings.add(createDriftFinding(snapshot));
         }
         
-        for (Rule__mdt rule : rules) {
-            if (rule.AppliesToType__c != null && 
-                rule.AppliesToType__c != 'All' &&
-                rule.AppliesToType__c != snapshot.ArtifactType__c) {
-                continue;
-            }
-            
-            if (rule.VersionDeltaMin__c != null && versionDelta < rule.VersionDeltaMin__c) {
-                continue;
-            }
-            if (rule.VersionDeltaMax__c != null && versionDelta > rule.VersionDeltaMax__c) {
-                continue;
-            }
-            
-            Finding__c finding = applyRule(snapshot, rule, versionDelta);
-            if (finding != null) {
-                findings.add(finding);
-            }
-        }
-        
         return findings;
-    }
-    
-    private static Finding__c applyRule(ArtifactSnapshot__c snapshot, 
-                                        Rule__mdt rule, 
-                                        Decimal versionDelta) {
-        if (String.isBlank(rule.Pattern__c)) {
-            return null;
-        }
-        
-        String content = snapshot.ContentExcerpt__c;
-        if (String.isBlank(content)) {
-            return null;
-        }
-        
-        Boolean matches = false;
-        String evidence = '';
-        
-        switch on rule.PatternType__c {
-            when 'Regex' {
-                Pattern p = Pattern.compile(rule.Pattern__c);
-                Matcher m = p.matcher(content);
-                if (m.find()) {
-                    matches = true;
-                    evidence = m.group();
-                }
-            }
-            when 'Contains' {
-                if (content.containsIgnoreCase(rule.Pattern__c)) {
-                    matches = true;
-                    evidence = extractContext(content, rule.Pattern__c);
-                }
-            }
-            when 'StartsWith' {
-                if (content.trim().startsWithIgnoreCase(rule.Pattern__c)) {
-                    matches = true;
-                    evidence = content.substring(0, Math.min(200, content.length()));
-                }
-            }
-        }
-        
-        if (!matches) {
-            return null;
-        }
-        
-        Finding__c finding = new Finding__c(
-            ArtifactSnapshot__c = snapshot.Id,
-            Severity__c = rule.Severity__c,
-            Category__c = rule.Category__c,
-            RuleId__c = rule.RuleId__c,
-            Summary__c = rule.Description__c,
-            Details__c = 'Pattern matched: ' + rule.Pattern__c,
-            Evidence__c = evidence,
-            SuggestedAction__c = rule.SuggestedAction__c,
-            VersionDelta__c = String.valueOf(versionDelta),
-            IsBlocking__c = rule.Blocking__c
-        );
-        
-        return finding;
     }
     
     private static Finding__c createVersionJumpFinding(ArtifactSnapshot__c snapshot, 
@@ -256,10 +265,6 @@ public with sharing class AnalysisService {
     
     private static String extractContext(String content, String pattern) {
         Integer idx = content.toLowerCase().indexOf(pattern.toLowerCase());
-        if (idx < 0) {
-            return '';
-        }
-        
         Integer start = Math.max(0, idx - 50);
         Integer endIdx = Math.min(content.length(), idx + pattern.length() + 50);
         
@@ -293,6 +298,7 @@ public with sharing class AnalysisService {
             'warningCount' => result.warningCount,
             'infoCount' => result.infoCount,
             'blockingCount' => result.blockingCount,
+            'sourceChecked' => result.sourceChecked,
             'completedAt' => Datetime.now()
         };
         

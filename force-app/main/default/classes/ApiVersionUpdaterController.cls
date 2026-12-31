@@ -5,7 +5,8 @@ public with sharing class ApiVersionUpdaterController {
         return OrgContextService.getOrgContext();
     }
     
-    @AuraEnabled(cacheable=true)
+    // Not cacheable: a cached copy would hide settings that were just saved.
+    @AuraEnabled
     public static SettingsService.SettingsDto getSettings() {
         AccessService.requireView();
         return SettingsService.getSettings();

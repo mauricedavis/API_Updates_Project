@@ -3,7 +3,9 @@ import { LightningElement, api, track } from 'lwc';
 export default class InventoryPanel extends LightningElement {
     @api inventoryCounts = {};
     @api versionDistribution = {};
-    @api targetVersion = '65.0';
+    @api targetVersion;
+    @api versionOptions = [];
+    @api latestVersion;
     @api scopePolicy = 'CustomOnly';
     @api complianceMetrics = null;
 
@@ -16,10 +18,15 @@ export default class InventoryPanel extends LightningElement {
         { label: 'Visualforce Components', value: 'ApexComponent' }
     ];
 
+    get canUseLatest() {
+        return parseFloat(this.latestVersion) > parseFloat(this.targetVersion);
+    }
+
+    get useLatestLabel() {
+        return `Use latest (${this.latestVersion})`;
+    }
+
     get hasComplianceData() {
-        console.log('inventoryPanel - complianceMetrics:', this.complianceMetrics);
-        console.log('inventoryPanel - versionDistribution:', this.versionDistribution);
-        console.log('inventoryPanel - targetVersion:', this.targetVersion);
         return this.complianceMetrics && this.complianceMetrics.totalComponents > 0;
     }
 
@@ -176,6 +183,18 @@ export default class InventoryPanel extends LightningElement {
         this.dispatchEvent(new CustomEvent('typechange', {
             detail: { type: this.selectedDistributionType }
         }));
+    }
+
+    handleTargetSelect(event) {
+        this.changeTarget(event.detail.value);
+    }
+
+    handleUseLatest() {
+        this.changeTarget(this.latestVersion);
+    }
+
+    changeTarget(targetApiVersion) {
+        this.dispatchEvent(new CustomEvent('targetchange', { detail: { targetApiVersion } }));
     }
 
     handleStartScan() {

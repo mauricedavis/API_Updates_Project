@@ -1,6 +1,36 @@
 <template>
     <div class="slds-grid slds-gutters slds-wrap">
         
+        <!-- Target Version -->
+        <div class="slds-col slds-size_1-of-1 slds-m-bottom_small">
+            <div class="slds-box slds-theme_default">
+                <div class="slds-grid slds-grid_vertical-align-end slds-wrap">
+                    <lightning-combobox
+                        name="targetVersion"
+                        label="Upgrade components to"
+                        value={targetVersion}
+                        options={versionOptions}
+                        onchange={handleTargetSelect}
+                        class="slds-m-right_small">
+                    </lightning-combobox>
+                    <template lwc:if={canUseLatest}>
+                        <lightning-button
+                            label={useLatestLabel}
+                            onclick={handleUseLatest}
+                            data-id="use-latest"
+                            class="slds-m-right_small">
+                        </lightning-button>
+                    </template>
+                    <lightning-button
+                        variant="brand"
+                        label="Scan Components"
+                        icon-name="utility:search"
+                        onclick={handleStartScan}>
+                    </lightning-button>
+                </div>
+            </div>
+        </div>
+
         <!-- Compliance Overview Section -->
         <div class="slds-col slds-size_1-of-1 slds-m-bottom_small">
             <lightning-card title="Compliance Overview" icon-name="utility:target">
@@ -31,17 +61,15 @@
                                                 icon-name="utility:info" 
                                                 size="x-small" 
                                                 class="slds-m-right_xx-small"
-                                                title="Salesforce retires API versions after minimum 3-year support. Plan upgrades before retirement to avoid service interruptions.">
+                                                title="Salesforce supports each API version for at least 3 years, then retires the oldest ones.">
                                             </lightning-icon>
                                             <span class="retirement-text">
-                                                <strong>API Policy:</strong> 3-year minimum support &bull; 
-                                                <strong>Supported:</strong> v31.0 - v63.0 &bull; 
-                                                <strong>Retiring Summer '25:</strong> v21.0 - v30.0
+                                                <strong>Retiring Summer '28:</strong> Apex versions 9.0 - 19.0
                                             </span>
-                                            <a href="https://developer.salesforce.com/blogs/2024/10/new-tools-to-help-prepare-for-api-version-retirement" 
+                                            <a href="https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/versioned-behavior-changes.html" 
                                                target="_blank" 
                                                class="slds-m-left_x-small retirement-link">
-                                                Learn more
+                                                See what changes in each version
                                             </a>
                                         </div>
                                     </div>

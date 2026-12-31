@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Tests no longer see org data</label>
+    <protected>false</protected>
+    <values>
+        <field>AppliesToType__c</field>
+        <value xsi:type="xsd:string">ApexClass</value>
+    </values>
+    <values>
+        <field>Blocking__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+    <values>
+        <field>Category__c</field>
+        <value xsi:type="xsd:string">ApiVersionRisk</value>
+    </values>
+    <values>
+        <field>ChangedInVersion__c</field>
+        <value xsi:type="xsd:double">24.0</value>
+    </values>
+    <values>
+        <field>Description__c</field>
+        <value xsi:type="xsd:string">From API 24.0, tests cannot see existing org records by default, so older tests may fail.</value>
+    </values>
+    <values>
+        <field>Pack__c</field>
+        <value xsi:type="xsd:string">Salesforce_API_Changes</value>
+    </values>
+    <values>
+        <field>PatternType__c</field>
+        <value xsi:type="xsd:string">Regex</value>
+    </values>
+    <values>
+        <field>Pattern__c</field>
+        <value xsi:type="xsd:string">(?i)@isTest\b(?!\s*\([^)]*SeeAllData\s*=\s*true)|\btestMethod\b</value>
+    </values>
+    <values>
+        <field>RuleId__c</field>
+        <value xsi:type="xsd:string">TEST_DATA_24</value>
+    </values>
+    <values>
+        <field>Severity__c</field>
+        <value xsi:type="xsd:string">Medium</value>
+    </values>
+    <values>
+        <field>SuggestedAction__c</field>
+        <value xsi:type="xsd:string">Run this test after upgrading, and have it create its own records if it fails.</value>
+    </values>
+</CustomMetadata>

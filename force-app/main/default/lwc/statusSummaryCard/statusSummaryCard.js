@@ -17,7 +17,7 @@ export default class StatusSummaryCard extends LightningElement {
     @api currentStep = 0;
 
     get targetVersion() {
-        return this.targetApiVersion || '56.0';
+        return this.targetApiVersion || '-';
     }
 
     get hasScan() {

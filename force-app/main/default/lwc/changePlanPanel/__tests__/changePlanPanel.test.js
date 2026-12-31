@@ -24,6 +24,66 @@ async function validate(count) {
     return finished;
 }
 
+describe('c-change-plan-panel risk groups', () => {
+    const behind = (n, gap, extra = {}) => ({ ...item(n), currentApiVersion: 68 - gap, targetApiVersion: 68, warnings: [], ...extra });
+
+    async function render(changeItems, props = {}) {
+        const element = createElement('c-change-plan-panel', { is: ChangePlanPanel });
+        Object.assign(element, { changePlan: { id: 'plan1', status: 'Draft' }, changeItems, ...props });
+        document.body.appendChild(element);
+        await Promise.resolve();
+        return element;
+    }
+    const button = (element, label) => [...element.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === label);
+    const riskButton = (element, risk) => element.shadowRoot.querySelector(`lightning-button[data-risk="${risk}"]`);
+    const selected = (element) => element.shadowRoot.querySelector('lightning-datatable').selectedRows;
+
+    afterEach(() => {
+        document.body.replaceChildren();
+        jest.resetAllMocks();
+    });
+
+    it('selects only low-risk components to begin with', async () => {
+        const element = await render([
+            behind(0, 5), behind(1, 5, { warnings: ['Check sharing'] }), behind(2, 6), behind(3, 11), behind(4, 1, { applyStatus: 'Applied' })
+        ]);
+        expect(selected(element)).toEqual(['item0']);
+        riskButton(element, 'Medium').click();
+        await Promise.resolve();
+        expect(selected(element)).toEqual(['item1', 'item2']);
+        riskButton(element, 'High').click();
+        await Promise.resolve();
+        expect(selected(element)).toEqual(['item3']);
+    });
+
+    it('never selects more than one run can deploy', async () => {
+        const element = await render(Array.from({ length: 130 }, (_, n) => behind(n, 1)));
+        expect(selected(element)).toHaveLength(100);
+        expect(riskButton(element, 'Low').label).toBe('Select first 100');
+    });
+
+    it('offers larger jumps when components are too far behind', async () => {
+        const element = await render([behind(0, 20, { eligibility: 'Blocked', blockReason: '20 versions behind; your limit is 6 at a time.' })]);
+        const handler = jest.fn();
+        element.addEventListener('allowlargejumps', handler);
+        element.shadowRoot.querySelector('[data-id="allow-jumps"]').click();
+        expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([true, false])('starts the backup switch at the saved setting (%s)', async (createBackup) => {
+        startValidation.mockResolvedValue({ submittedKeys: [], skippedKeys: ['item0'], errors: {} });
+        const element = await render([behind(0, 1)], { createBackup });
+        const handler = jest.fn();
+        element.addEventListener('executeplan', handler);
+        button(element, 'Validate Selected (1)').click();
+        await new Promise(process.nextTick);
+        button(element, 'Deploy Selected (1)').click();
+        await Promise.resolve();
+        button(element, 'Deploy Now').click();
+        expect(handler.mock.calls[0][0].detail.createBackup).toBe(createBackup);
+    });
+});
+
 describe('c-change-plan-panel validation', () => {
     beforeEach(() => {
         jest.useFakeTimers();
